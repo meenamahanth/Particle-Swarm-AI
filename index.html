@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Swarm · 3D Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #070b14;
+  --panel-bg:  rgba(8, 12, 22, 0.96);
+  --card-bg:   rgba(13, 18, 32, 0.95);
+  --border:    rgba(255,255,255,0.07);
+  --border-hi: rgba(255,255,255,0.14);
+  --text:      #e2e8f8;
+  --muted:     #6b7a99;
+  --dim:       #2d3856;
+  --accent:    #4fc3f7;
+  --accent2:   #a78bfa;
+  --accent3:   #f472b6;
+  --green:     #34d399;
+  --amber:     #fbbf24;
+  --sans:      'DM Sans', sans-serif;
+  --mono:      'DM Mono', monospace;
+  --sidebar-w: 290px;
+  --topbar-h:  56px;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Canvas ── */
+#c {
+  position: fixed; inset: 0;
+  width: 100% !important; height: 100% !important;
+  z-index: 0;
+}
+
+/* ── Noise vignette ── */
+#vignette {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(7,11,20,0.75) 100%);
+}
+
+/* ── Shell ── */
+#shell {
+  position: fixed; inset: 0; z-index: 10;
+  display: flex; flex-direction: column;
+  pointer-events: none;
+}
+
+/* ══════════ TOPBAR ══════════ */
+#topbar {
+  height: var(--topbar-h);
+  display: flex; align-items: center;
+  padding: 0 20px; gap: 16px;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border);
+  pointer-events: all;
+  flex-shrink: 0;
+}
+
+.logo {
+  display: flex; align-items: center; gap: 10px;
+  flex-shrink: 0;
+}
+.logo-icon {
+  width: 30px; height: 30px;
+  background: linear-gradient(135deg, #0d1730, #1a2848);
+  border: 1px solid rgba(79,195,247,0.3);
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+}
+.logo-icon svg { width: 18px; height: 18px; }
+.brand { line-height: 1.1; }
+.brand-name {
+  font-size: 14px; font-weight: 600;
+  color: var(--text); letter-spacing: -0.01em;
+}
+.brand-tag {
+  font-size: 10px; color: var(--muted);
+  font-family: var(--mono); letter-spacing: 0.06em;
+}
+
+.topbar-sep {
+  width: 1px; height: 24px;
+  background: var(--border); flex-shrink: 0;
+}
+
+/* live ticker in center */
+.ticker {
+  flex: 1;
+  display: flex; align-items: center; justify-content: center;
+  gap: 24px;
+}
+.tick-item {
+  display: flex; align-items: baseline; gap: 5px;
+}
+.tick-val {
+  font-family: var(--mono); font-size: 15px; font-weight: 500;
+  color: var(--text);
+}
+.tick-key {
+  font-size: 10px; color: var(--muted);
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.tick-dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--green); flex-shrink: 0;
+  box-shadow: 0 0 6px var(--green);
+  animation: pulse 1.6s ease infinite;
+}
+.tick-dot.paused { background: var(--amber); box-shadow: 0 0 6px var(--amber); animation: none; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.7)} }
+
+.topbar-right {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+}
+
+/* ── Buttons ── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hi);
+  background: rgba(255,255,255,0.04);
+  color: var(--muted);
+  font-family: var(--sans); font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all 0.15s;
+  letter-spacing: 0.01em;
+}
+.btn:hover { border-color: rgba(255,255,255,0.25); color: var(--text); background: rgba(255,255,255,0.07); }
+.btn.active { border-color: rgba(79,195,247,0.5); color: var(--accent); background: rgba(79,195,247,0.08); }
+.btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+/* ══════════ BODY ══════════ */
+#body {
+  flex: 1; display: flex; overflow: hidden;
+}
+
+/* ══════════ SIDEBAR ══════════ */
+#sidebar {
+  width: var(--sidebar-w);
+  display: flex; flex-direction: column;
+  background: var(--panel-bg);
+  border-right: 1px solid var(--border);
+  overflow: hidden; flex-shrink: 0;
+  pointer-events: all;
+  transition: width 0.25s ease, opacity 0.25s ease;
+}
+#sidebar.collapsed {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+#toggle-sidebar {
+  position: fixed;
+  top: calc(var(--topbar-h) + 12px);
+  left: 12px;
+  z-index: 30;
+  width: 28px; height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hi);
+  background: var(--panel-bg);
+  color: var(--muted);
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: left 0.25s ease, color 0.15s;
+}
+#toggle-sidebar:hover { color: var(--text); border-color: rgba(255,255,255,0.25); }
+#toggle-sidebar svg { width: 14px; height: 14px; }
+
+.sec-head {
+  padding: 14px 16px 10px;
+  font-size: 11px; font-weight: 700;
+  color: var(--muted); letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Presets ── */
+#presets-wrap { padding: 12px; border-bottom: 1px solid var(--border); }
+.presets-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+.p-btn {
+  position: relative;
+  padding: 10px 10px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  cursor: pointer; text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+  overflow: hidden;
+}
+.p-btn:hover { border-color: var(--border-hi); background: rgba(20,28,50,0.95); }
+.p-btn.on {
+  border-color: rgba(79,195,247,0.45);
+  background: rgba(79,195,247,0.06);
+}
+.p-btn::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: var(--accent);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform 0.22s;
+}
+.p-btn.on::before { transform: scaleX(1); }
+.p-swatch {
+  width: 8px; height: 8px; border-radius: 50%;
+  margin-bottom: 7px;
+}
+.p-name {
+  display: block; font-size: 11px; font-weight: 600;
+  color: var(--text); letter-spacing: -0.01em;
+  margin-bottom: 2px;
+}
+.p-btn.on .p-name { color: var(--accent); }
+.p-desc {
+  display: block; font-size: 10px;
+  color: var(--muted); font-family: var(--mono);
+  letter-spacing: 0.03em;
+}
+
+/* ── Count selector ── */
+#count-wrap {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.count-label {
+  font-size: 11px; color: var(--muted);
+  letter-spacing: 0.08em; text-transform: uppercase;
+  margin-bottom: 7px; font-weight: 700;
+}
+.count-row { display: flex; gap: 5px; }
+.c-opt {
+  flex: 1; padding: 6px 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--muted);
+  font-family: var(--mono); font-size: 10px;
+  cursor: pointer; text-align: center;
+  transition: all 0.12s;
+}
+.c-opt:hover { border-color: var(--border-hi); color: var(--text); }
+.c-opt.on { border-color: rgba(79,195,247,0.4); color: var(--accent); background: rgba(79,195,247,0.07); }
+
+/* ── Controls ── */
+#controls-wrap {
+  flex: 1; padding: 12px 14px;
+  overflow-y: hidden;
+}
+#controls-wrap::-webkit-scrollbar { width: 3px; }
+#controls-wrap::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+
+.ctrl-empty {
+  font-size: 11px; color: var(--dim);
+  line-height: 1.7; font-family: var(--mono);
+  padding: 4px 0;
+}
+
+.ctrl-row { margin-bottom: 18px; }
+.ctrl-top {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px;
+}
+.ctrl-name {
+  font-size: 11px; font-weight: 500;
+  color: var(--muted); letter-spacing: 0.02em;
+}
+.ctrl-val {
+  font-family: var(--mono); font-size: 11px;
+  color: var(--accent);
+}
+
+/* Range */
+input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 2px;
+  border-radius: 2px; outline: none; cursor: pointer;
+  background: var(--border-hi);
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent);
+  border: 2.5px solid var(--bg);
+  box-shadow: 0 0 0 1px rgba(79,195,247,0.4);
+  transition: transform 0.1s;
+  cursor: pointer;
+}
+input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.2); }
+
+/* ── Info box ── */
+#info-wrap {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+  display: none;
+}
+.info-title {
+  font-size: 11px; font-weight: 600;
+  color: var(--text); margin-bottom: 5px;
+  letter-spacing: -0.01em;
+}
+.info-desc {
+  font-size: 10px; color: var(--muted);
+  line-height: 1.7; font-family: var(--mono);
+}
+
+/* ══════════ METRICS (top-right floating) ══════════ */
+#metrics {
+  position: fixed;
+  top: calc(var(--topbar-h) + 14px);
+  right: 16px;
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 20; pointer-events: none;
+}
+.metric-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex; align-items: center; gap: 12px;
+  min-width: 136px;
+}
+.metric-bar {
+  width: 3px; height: 32px; border-radius: 3px;
+  flex-shrink: 0;
+}
+.metric-val {
+  font-family: var(--mono); font-size: 22px; font-weight: 500;
+  color: var(--text); line-height: 1;
+}
+.metric-key {
+  font-size: 10px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.08em;
+  margin-top: 3px;
+}
+
+/* FPS bar */
+#fps-bar-wrap {
+  height: 3px; background: var(--border);
+  border-radius: 3px; margin-top: 5px; overflow: hidden;
+}
+#fps-bar { height: 100%; width: 100%; border-radius: 3px; background: var(--green); transition: width 0.3s; }
+
+/* ══════════ INFO OVERLAY (bottom) ══════════ */
+#overlay-info {
+  position: fixed;
+  bottom: 18px;
+  left: calc(var(--sidebar-w) + 18px);
+  right: 170px;
+  z-index: 20; pointer-events: none;
+  display: none;
+}
+.ov-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.ov-name { font-size: 12px; font-weight: 600; color: var(--text); }
+.ov-desc { font-size: 10px; color: var(--muted); font-family: var(--mono); line-height: 1.65; }
+
+/* ══════════ LOADER ══════════ */
+#loader {
+  position: fixed; inset: 0; z-index: 100;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 20px;
+  transition: opacity 0.6s;
+}
+.ld-logo {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 8px;
+}
+.ld-logo-icon {
+  width: 48px; height: 48px;
+  background: linear-gradient(135deg, #0d1730, #1a2848);
+  border: 1px solid rgba(79,195,247,0.3);
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 24px rgba(79,195,247,0.15);
+}
+.ld-logo-icon svg { width: 28px; height: 28px; }
+.ld-brand { line-height: 1.2; }
+.ld-brand-name {
+  font-size: 22px; font-weight: 700;
+  color: var(--text); letter-spacing: -0.02em;
+}
+.ld-brand-tag {
+  font-size: 11px; color: var(--accent);
+  font-family: var(--mono); letter-spacing: 0.1em;
+}
+.ld-ring {
+  width: 36px; height: 36px;
+  border: 2px solid rgba(79,195,247,0.15);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+  box-shadow: 0 0 12px rgba(79,195,247,0.2);
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.ld-prog {
+  width: 200px; height: 2px;
+  background: rgba(255,255,255,0.06);
+  border-radius: 2px; overflow: hidden;
+}
+.ld-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  width: 0; border-radius: 2px;
+  transition: width 0.08s;
+  box-shadow: 0 0 8px rgba(79,195,247,0.5);
+}
+.ld-label {
+  font-family: var(--mono); font-size: 11px;
+  color: var(--muted); letter-spacing: 0.08em;
+  text-align: center;
+}
+
+/* ══════════ HINT ══════════ */
+#hint {
+  position: fixed; bottom: 18px; right: 18px;
+  z-index: 20; pointer-events: none;
+  font-family: var(--mono); font-size: 9px;
+  color: var(--dim); text-align: right; line-height: 1.8;
+}
+
+/* Scrollbar reset */
+* { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+</style>
+</head>
+<body>
+
+<!-- Loader -->
+<div id="loader">
+  <div class="ld-logo">
+    <div class="ld-logo-icon">
+      <svg viewBox="0 0 18 18" fill="none">
+        <circle cx="9" cy="9" r="2.5" fill="#4fc3f7"/>
+        <circle cx="3" cy="4" r="1.3" fill="#a78bfa" opacity="0.85"/>
+        <circle cx="15" cy="4" r="1.3" fill="#a78bfa" opacity="0.85"/>
+        <circle cx="3" cy="14" r="1.3" fill="#f472b6" opacity="0.85"/>
+        <circle cx="15" cy="14" r="1.3" fill="#f472b6" opacity="0.85"/>
+        <line x1="9" y1="9" x2="3" y2="4" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+        <line x1="9" y1="9" x2="15" y2="4" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+        <line x1="9" y1="9" x2="3" y2="14" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+        <line x1="9" y1="9" x2="15" y2="14" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+      </svg>
+    </div>
+    <div class="ld-brand">
+      <div class="ld-brand-name">Particle Swarm</div>
+      <div class="ld-brand-tag">3D · WebGL Simulator</div>
+    </div>
+  </div>
+  <div class="ld-ring"></div>
+  <div class="ld-prog"><div class="ld-fill" id="ld-fill"></div></div>
+  <div class="ld-label" id="ld-label">Initializing WebGL engine...</div>
+</div>
+
+<!-- Canvas + vignette -->
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+
+<!-- Shell -->
+<div id="shell">
+
+  <!-- TOPBAR -->
+  <div id="topbar">
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 18 18" fill="none">
+          <circle cx="9" cy="9" r="2.5" fill="#4fc3f7"/>
+          <circle cx="3" cy="4" r="1.3" fill="#a78bfa" opacity="0.85"/>
+          <circle cx="15" cy="4" r="1.3" fill="#a78bfa" opacity="0.85"/>
+          <circle cx="3" cy="14" r="1.3" fill="#f472b6" opacity="0.85"/>
+          <circle cx="15" cy="14" r="1.3" fill="#f472b6" opacity="0.85"/>
+          <line x1="9" y1="9" x2="3" y2="4" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+          <line x1="9" y1="9" x2="15" y2="4" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+          <line x1="9" y1="9" x2="3" y2="14" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+          <line x1="9" y1="9" x2="15" y2="14" stroke="#4fc3f7" stroke-width="0.6" opacity="0.4"/>
+        </svg>
+      </div>
+      <div class="brand">
+        <div class="brand-name">Particle Swarm</div>
+        <div class="brand-tag">3D · WebGL Simulator</div>
+      </div>
+    </div>
+
+    <div class="topbar-sep"></div>
+
+    <div class="ticker">
+      <div class="tick-item">
+        <div class="tick-dot" id="status-dot"></div>
+        <span class="tick-val" id="t-fps">—</span>
+        <span class="tick-key">fps</span>
+      </div>
+      <div class="tick-item">
+        <span class="tick-val" id="t-count">—</span>
+        <span class="tick-key">particles</span>
+      </div>
+      <div class="tick-item">
+        <span class="tick-val" id="t-time">0.0</span>
+        <span class="tick-key">sec</span>
+      </div>
+    </div>
+
+    <div class="topbar-sep"></div>
+
+    <div class="topbar-right">
+      <button class="btn" id="btn-pause">
+        <svg id="pause-icon" viewBox="0 0 16 16" fill="currentColor">
+          <rect x="3" y="2" width="4" height="12" rx="1"/>
+          <rect x="9" y="2" width="4" height="12" rx="1"/>
+        </svg>
+        <span id="pause-label">Pause</span>
+      </button>
+      <button class="btn" id="btn-reset">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M3.5 8a4.5 4.5 0 1 0 .7-2.4M3.5 3.5V6H6"/>
+        </svg>
+        Reset View
+      </button>
+    </div>
+  </div>
+
+  <!-- BODY -->
+  <div id="body">
+
+    <!-- SIDEBAR -->
+    <div id="sidebar">
+      <div class="sec-head">Simulation Presets</div>
+
+      <div id="presets-wrap">
+        <div class="presets-grid" id="presets-grid"></div>
+      </div>
+
+      <div id="count-wrap">
+        <div class="count-label">Particle Count</div>
+        <div class="count-row" id="count-row">
+          <div class="c-opt" data-n="5000">5K</div>
+          <div class="c-opt on" data-n="20000">20K</div>
+          <div class="c-opt" data-n="50000">50K</div>
+          <div class="c-opt" data-n="100000">100K</div>
+        </div>
+      </div>
+
+      <div class="sec-head">Parameters</div>
+      <div id="controls-wrap">
+        <div class="ctrl-empty" id="ctrl-empty">Select a preset above to begin.</div>
+        <div id="ctrl-list"></div>
+      </div>
+
+
+    </div>
+
+  </div><!-- /body -->
+</div><!-- /shell -->
+
+<!-- Floating metrics -->
+<div id="metrics">
+  <div class="metric-card">
+    <div class="metric-bar" style="background:var(--green)"></div>
+    <div>
+      <div class="metric-val" id="m-fps">—</div>
+      <div class="metric-key">FPS</div>
+      <div id="fps-bar-wrap"><div id="fps-bar"></div></div>
+    </div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-bar" style="background:var(--accent)"></div>
+    <div>
+      <div class="metric-val" id="m-count">—</div>
+      <div class="metric-key">Particles</div>
+    </div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-bar" style="background:var(--accent2)"></div>
+    <div>
+      <div class="metric-val" id="m-time">0.0</div>
+      <div class="metric-key">Sim Time</div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom info overlay -->
+<div id="overlay-info">
+  <div class="ov-card">
+    <div class="ov-name" id="ov-name"></div>
+    <div class="ov-desc" id="ov-desc"></div>
+  </div>
+</div>
+
+<!-- Hint -->
+<div id="hint">
+  Drag to orbit &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Double-click to reset
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ═══════════════════════════════════
+   PRESETS
+═══════════════════════════════════ */
+var PRESETS = [
+  {
+    id: 'lorenz',
+    name: 'Lorenz',
+    desc: 'Strange attractor',
+    swatch: '#4fc3f7',
+    controls: [
+      { id: 'sigma',  label: 'Sigma',      min: 5,   max: 20, val: 10  },
+      { id: 'rho',    label: 'Rho',        min: 15,  max: 45, val: 28  },
+      { id: 'spread', label: 'Spread',     min: 5,   max: 30, val: 15  },
+      { id: 'speed',  label: 'Time Speed', min: 0.1, max: 3,  val: 1.0 }
+    ],
+    info: {
+      title: 'Lorenz Strange Attractor',
+      desc: 'Discovered by Edward Lorenz in 1963. Three coupled ODEs produce a chaotic butterfly-shaped orbit. Sensitive dependence on initial conditions means no two trajectories ever meet.'
+    },
+    fn: function (i, N, pos, col, t, cv) {
+      var sig = cv.sigma, rho = cv.rho, beta = 2.667, dt = 0.012;
+      var x = Math.sin(i * 1.7 + 0.1) * 0.5;
+      var y = Math.cos(i * 2.3 + 0.1) * 0.5;
+      var z = 14 + Math.sin(i * 0.9) * 2;
+      var steps = 40 + (i % 20);
+      for (var s = 0; s < steps; s++) {
+        var nx = x + sig * (y - x) * dt;
+        var ny = y + (x * (rho - z) - y) * dt;
+        var nz = z + (x * y - beta * z) * dt;
+        x = nx; y = ny; z = nz;
+      }
+      var sp = cv.spread;
+      pos.set(x * sp * 0.1, y * sp * 0.1, (z - 25) * sp * 0.1);
+      col.setHSL(((i / N) * 0.6 + t * 0.04) % 1, 0.9, 0.55);
+    }
+  },
+  {
+    id: 'galaxy',
+    name: 'Galaxy',
+    desc: 'Barred spiral arms',
+    swatch: '#a78bfa',
+    controls: [
+      { id: 'arms',   label: 'Spiral Arms',  min: 2,  max: 8,  val: 4  },
+      { id: 'radius', label: 'Disc Radius',  min: 10, max: 60, val: 35 },
+      { id: 'twist',  label: 'Arm Twist',    min: 1,  max: 10, val: 4  }
+    ],
+    info: {
+      title: 'Barred Spiral Galaxy',
+      desc: 'N-body galaxy model with configurable spiral arms. Stars trace Archimedean spirals from the galactic core outward, with stochastic scatter to simulate disk thickness.'
+    },
+    fn: function (i, N, pos, col, t, cv) {
+      var arms = Math.max(1, Math.round(cv.arms));
+      var R = cv.radius, twist = cv.twist;
+      var armIdx = i % arms;
+      var prog = Math.floor(i / arms) / Math.ceil(N / arms);
+      var r = prog * R + 1.5;
+      var angle = prog * Math.PI * twist + (armIdx / arms) * Math.PI * 2 + t * 0.12;
+      var sc = (Math.sin(i * 127.1) + Math.cos(i * 311.7)) * 0.5;
+      pos.set(Math.cos(angle) * r + sc * r * 0.04, sc * 0.4 * (1 - prog * 0.6), Math.sin(angle) * r + sc * r * 0.04);
+      col.setHSL(((armIdx / arms) + prog * 0.12 + t * 0.015) % 1, 0.85, 0.42 + prog * 0.28);
+    }
+  },
+  {
+    id: 'plasma',
+    name: 'Plasma',
+    desc: 'Wave interference',
+    swatch: '#f472b6',
+    controls: [
+      { id: 'freq',   label: 'Frequency',  min: 0.5, max: 6, val: 2.2 },
+      { id: 'amp',    label: 'Amplitude',  min: 5,   max: 40, val: 22 },
+      { id: 'wspeed', label: 'Wave Speed', min: 0.1, max: 3,  val: 1.0 }
+    ],
+    info: {
+      title: 'Plasma Wave Field',
+      desc: 'Three radial wave emitters create organic Moiré interference patterns. Constructive peaks glow hottest; destructive troughs fall into cool valleys.'
+    },
+    fn: function (i, N, pos, col, t, cv) {
+      var freq = cv.freq, amp = cv.amp, ws = cv.wspeed;
+      var side = Math.floor(Math.sqrt(N));
+      var ix = i % side, iy = Math.floor(i / side);
+      var u = (ix / side - 0.5) * 2, v = (iy / side - 0.5) * 2;
+      var d1 = Math.sqrt(u * u + v * v) + 0.001;
+      var d2 = Math.sqrt((u - 0.5) * (u - 0.5) + (v - 0.3) * (v - 0.3)) + 0.001;
+      var d3 = Math.sqrt((u + 0.4) * (u + 0.4) + (v + 0.5) * (v + 0.5)) + 0.001;
+      var w = Math.sin(d1 * freq * 6 - t * ws)
+            + Math.sin(d2 * freq * 5 + t * ws * 0.7)
+            + Math.sin(d3 * freq * 4 - t * ws * 1.3);
+      pos.set(u * amp, w * 3.5, v * amp);
+      col.setHSL((w * 0.1 + 0.55 + t * 0.025) % 1, 1.0, 0.52);
+    }
+  },
+  {
+    id: 'torus',
+    name: 'Torus Knot',
+    desc: 'Topological surface',
+    swatch: '#34d399',
+    controls: [
+      { id: 'p',    label: 'P Winds',      min: 1, max: 7,  val: 2  },
+      { id: 'q',    label: 'Q Winds',      min: 1, max: 7,  val: 3  },
+      { id: 'bigR', label: 'Major Radius', min: 8, max: 25, val: 14 },
+      { id: 'smlR', label: 'Tube Radius',  min: 1, max: 10, val: 5  }
+    ],
+    info: {
+      title: 'Torus Knot T(p,q)',
+      desc: 'Winds p times around the torus axis and q times through the hole. Coprime p and q yield a single-strand knot. Non-coprime values create multi-component links.'
+    },
+    fn: function (i, N, pos, col, t, cv) {
+      var p = cv.p, q = cv.q, R = cv.bigR, r = cv.smlR;
+      var a = (i / N) * Math.PI * 2;
+      var phi = a * p, theta = a * q;
+      var R2 = R + r * Math.cos(phi);
+      pos.set(R2 * Math.cos(theta + t * 0.2), r * Math.sin(phi), R2 * Math.sin(theta + t * 0.2));
+      col.setHSL((i / N + t * 0.04) % 1, 0.92, 0.55);
+    }
+  },
+  {
+    id: 'blackhole',
+    name: 'Black Hole',
+    desc: 'Accretion disk + jets',
+    swatch: '#fbbf24',
+    controls: [
+      { id: 'winding',  label: 'Winding',   min: 1,   max: 10, val: 5    },
+      { id: 'tilt',     label: 'Disk Tilt', min: 0,   max: 1,  val: 0.25 },
+      { id: 'jetwidth', label: 'Jet Width', min: 0.5, max: 6,  val: 1.5  },
+      { id: 'spin',     label: 'Spin',      min: 0,   max: 2,  val: 0.5  }
+    ],
+    info: {
+      title: 'Black Hole — Accretion Disk',
+      desc: 'Infalling matter spirals into a disk heated to plasma temperatures. Relativistic jets of high-energy particles are ejected perpendicular to the disk along magnetic poles.'
+    },
+    fn: function (i, N, pos, col, t, cv) {
+      var w = cv.winding, tilt = cv.tilt, jw = cv.jetwidth, spin = cv.spin;
+      var jetN = Math.min(Math.floor(N * 0.04), 1600);
+      var diskN = N - jetN;
+      if (i < diskN) {
+        var td = i / diskN;
+        var r = 2.5 + td * 27;
+        var angle = td * Math.PI * 20 * w * 0.1 - t * (1 - td) * spin;
+        var sc = Math.sin(i * 91.3) * 0.5;
+        pos.set(Math.cos(angle) * r, sc * tilt * r * 0.1, Math.sin(angle) * r);
+        col.setHSL((1 - td) * 0.11, 1, 0.28 + (1 - td) * 0.42);
+      } else {
+        var ji = i - diskN;
+        var half = Math.ceil(jetN / 2);
+        var top = ji < half;
+        var jt = (ji % half) / half;
+        var jh = (top ? 1 : -1) * (jt * 30 + 2);
+        var ja = jt * Math.PI * 6 + t * 0.8;
+        var jr = jw * (1 - jt * 0.7);
+        pos.set(Math.cos(ja) * jr, jh, Math.sin(ja) * jr);
+        col.setHSL(0.55 + jt * 0.1, 0.9, 0.5 + jt * 0.2);
+      }
+    }
+  },
+  {
+    id: 'dna',
+    name: 'DNA Helix',
+    desc: 'Double strand',
+    swatch: '#4fc3f7',
+    controls: [
+      { id: 'twist',  label: 'Twist Rate', min: 1,  max: 6,  val: 2.5 },
+      { id: 'length', label: 'Length',     min: 10, max: 60, val: 30  },
+      { id: 'hradius',label: 'Radius',     min: 2,  max: 10, val: 4   }
+    ],
+    info: {
+      title: 'B-Form DNA Double Helix',
+      desc: 'Two anti-parallel strands wound around a common axis. Radius swells at midpoint, replicating B-form geometry. The two strands are colour-coded by their hydrogen-bond polarity.'
+    },
+    fn: function (i, N, pos, col, t, cv) {
+      var twist = cv.twist, len = cv.length, hr = cv.hradius;
+      var half = Math.floor(N / 2);
+      var strand = i < half ? 0 : 1;
+      var ti = strand === 0 ? i : i - half;
+      var prog = ti / half;
+      var height = (prog - 0.5) * len;
+      var angle = prog * Math.PI * 2 * twist * 3 + strand * Math.PI + t * 0.4;
+      var rad = hr + Math.sin(prog * Math.PI) * 0.8;
+      pos.set(Math.cos(angle) * rad, height, Math.sin(angle) * rad);
+      col.setHSL(strand === 0 ? 0.55 + prog * 0.08 : 0.02 + prog * 0.07, 0.9, 0.58);
+    }
+  }
+];
+
+/* ═══════════════════════════════════
+   LOADER
+═══════════════════════════════════ */
+var ldFill = document.getElementById('ld-fill');
+var ldLabel = document.getElementById('ld-label');
+var ldPct = 0;
+var ldMessages = ['Initializing WebGL engine...', 'Loading shaders...', 'Allocating particle buffers...', 'Almost ready...'];
+var ldMsgIdx = 0;
+var ldInterval = setInterval(function () {
+  ldPct = Math.min(ldPct + Math.random() * 9, 88);
+  ldFill.style.width = ldPct + '%';
+  var newIdx = Math.min(Math.floor(ldPct / 25), ldMessages.length - 1);
+  if (newIdx !== ldMsgIdx) { ldMsgIdx = newIdx; ldLabel.textContent = ldMessages[ldMsgIdx]; }
+}, 60);
+
+/* ═══════════════════════════════════
+   THREE.JS SETUP
+═══════════════════════════════════ */
+var canvas = document.getElementById('c');
+var renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+} catch (e) {
+  document.body.innerHTML = '<p style="color:#e2e8f8;padding:2rem;font-family:sans-serif">WebGL is not available in your browser. Please try Chrome or Firefox.</p>';
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x070b14, 1);
+
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
+camera.position.set(0, 0, 65);
+
+/* ── Particle system ── */
+var COUNT = 20000;
+var geo, mat, ptsMesh;
+var posArr, colArr;
+
+var VERT = [
+  'uniform float uSize;',
+  'varying vec3 vCol;',
+  'void main(){',
+  '  vCol = color;',
+  '  vec4 mv = modelViewMatrix * vec4(position,1.0);',
+  '  float sz = uSize * (210.0 / -mv.z);',
+  '  gl_PointSize = clamp(sz, 0.5, 14.0);',
+  '  gl_Position = projectionMatrix * mv;',
+  '}'
+].join('\n');
+
+var FRAG = [
+  'varying vec3 vCol;',
+  'void main(){',
+  '  vec2 uv = gl_PointCoord * 2.0 - 1.0;',
+  '  float d = dot(uv,uv);',
+  '  if(d > 1.0) discard;',
+  '  float core = 1.0 - smoothstep(0.0, 0.25, d);',
+  '  float glow = 1.0 - smoothstep(0.15, 1.0, d);',
+  '  float a = core * 0.9 + glow * 0.55;',
+  '  gl_FragColor = vec4(vCol * (core * 2.2 + glow), a * 0.88);',
+  '}'
+].join('\n');
+
+function rebuildParticles() {
+  if (ptsMesh) scene.remove(ptsMesh);
+  posArr = new Float32Array(COUNT * 3);
+  colArr = new Float32Array(COUNT * 3);
+  geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  geo.setAttribute('color',    new THREE.BufferAttribute(colArr, 3));
+  mat = new THREE.ShaderMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uSize: { value: 2.4 } },
+    vertexShader: VERT,
+    fragmentShader: FRAG
+  });
+  ptsMesh = new THREE.Points(geo, mat);
+  scene.add(ptsMesh);
+  refreshCountDisplay();
+}
+
+function refreshCountDisplay() {
+  var label = COUNT >= 1000 ? (COUNT / 1000).toFixed(0) + 'K' : String(COUNT);
+  document.getElementById('t-count').textContent = label;
+  document.getElementById('m-count').textContent = label;
+}
+
+rebuildParticles();
+
+/* ── Resize ── */
+function onResize() {
+  var W = window.innerWidth, H = window.innerHeight;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+}
+onResize();
+window.addEventListener('resize', onResize);
+
+/* ═══════════════════════════════════
+   CAMERA ORBIT
+═══════════════════════════════════ */
+var isDragging = false;
+var lastMX = 0, lastMY = 0;
+var rotX = 0.3, rotY = 0;
+var zoom = 65, zoomTarget = 65;
+var autoRotate = true;
+var sph = new THREE.Spherical();
+
+function resetCamera() { rotX = 0.3; rotY = 0; zoom = 65; zoomTarget = 65; autoRotate = true; }
+
+document.getElementById('btn-reset').addEventListener('click', resetCamera);
+canvas.addEventListener('dblclick', resetCamera);
+
+canvas.addEventListener('mousedown', function (e) {
+  isDragging = true; lastMX = e.clientX; lastMY = e.clientY; autoRotate = false;
+});
+window.addEventListener('mouseup', function () { isDragging = false; });
+window.addEventListener('mousemove', function (e) {
+  if (!isDragging) return;
+  rotY += (e.clientX - lastMX) * 0.005;
+  rotX = Math.max(-1.5, Math.min(1.5, rotX + (e.clientY - lastMY) * 0.005));
+  lastMX = e.clientX; lastMY = e.clientY;
+});
+canvas.addEventListener('wheel', function (e) {
+  zoomTarget = Math.max(5, Math.min(300, zoomTarget + e.deltaY * 0.05));
+}, { passive: true });
+canvas.addEventListener('touchstart', function (e) {
+  isDragging = true; lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY; autoRotate = false;
+}, { passive: true });
+canvas.addEventListener('touchmove', function (e) {
+  if (!isDragging) return;
+  rotY += (e.touches[0].clientX - lastMX) * 0.005;
+  rotX = Math.max(-1.5, Math.min(1.5, rotX + (e.touches[0].clientY - lastMY) * 0.005));
+  lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+}, { passive: true });
+canvas.addEventListener('touchend', function () { isDragging = false; });
+
+/* ═══════════════════════════════════
+   SIMULATION STATE
+═══════════════════════════════════ */
+var simTime = 0;
+var paused = false;
+var activeFn = null;
+var ctrlVals = {};
+var tmpV = new THREE.Vector3();
+var tmpC = new THREE.Color();
+
+/* ── FPS tracking ── */
+var frameCount = 0, fpsTimer = 0, currentFPS = 60;
+
+/* ═══════════════════════════════════
+   BUILD SIDEBAR CONTROLS
+═══════════════════════════════════ */
+function buildControls(preset) {
+  ctrlVals = {};
+  var list = document.getElementById('ctrl-list');
+  var empty = document.getElementById('ctrl-empty');
+  list.innerHTML = '';
+  if (!preset.controls || preset.controls.length === 0) {
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+  preset.controls.forEach(function (c) {
+    ctrlVals[c.id] = c.val;
+    var row = document.createElement('div');
+    row.className = 'ctrl-row';
+
+    var top = document.createElement('div');
+    top.className = 'ctrl-top';
+
+    var nameEl = document.createElement('span');
+    nameEl.className = 'ctrl-name';
+    nameEl.textContent = c.label;
+
+    var valEl = document.createElement('span');
+    valEl.className = 'ctrl-val';
+    valEl.id = 'v-' + c.id;
+    valEl.textContent = c.val.toFixed(2);
+
+    top.appendChild(nameEl);
+    top.appendChild(valEl);
+
+    var range = document.createElement('input');
+    range.type = 'range';
+    range.min = c.min;
+    range.max = c.max;
+    range.step = ((c.max - c.min) / 200).toFixed(5);
+    range.value = c.val;
+    range.dataset.id = c.id;
+    range.addEventListener('input', function (e) {
+      var v = parseFloat(e.target.value);
+      ctrlVals[e.target.dataset.id] = v;
+      var el = document.getElementById('v-' + e.target.dataset.id);
+      if (el) el.textContent = v.toFixed(2);
+    });
+
+    row.appendChild(top);
+    row.appendChild(range);
+    list.appendChild(row);
+  });
+}
+
+/* ═══════════════════════════════════
+   LOAD PRESET
+═══════════════════════════════════ */
+function loadPreset(preset) {
+  activeFn = preset.fn;
+  simTime = 0;
+  autoRotate = true;
+  if (preset.id === 'torus' || preset.id === 'dna') {
+    zoom = 40; zoomTarget = 40;
+  } else if (preset.id === 'lorenz') {
+    zoom = 90; zoomTarget = 90;
+  } else if (preset.id === 'blackhole') {
+    zoom = 45; zoomTarget = 45;
+  } else {
+    zoom = 65; zoomTarget = 65;
+  }
+  buildControls(preset);
+  paused = false;
+  updatePauseBtn();
+  updateStatusDot();
+
+  /* info overlay */
+  if (preset.info) {
+    document.getElementById('ov-name').textContent = preset.info.title;
+    document.getElementById('ov-desc').textContent = preset.info.desc;
+    document.getElementById('overlay-info').style.display = 'block';
+
+  }
+
+  /* active state */
+  document.querySelectorAll('.p-btn').forEach(function (b) {
+    b.classList.toggle('on', b.dataset.id === preset.id);
+  });
+}
+
+/* ═══════════════════════════════════
+   PAUSE / RESUME
+═══════════════════════════════════ */
+function updatePauseBtn() {
+  var btn = document.getElementById('btn-pause');
+  var lbl = document.getElementById('pause-label');
+  var icon = document.getElementById('pause-icon');
+  if (paused) {
+    btn.classList.add('active');
+    lbl.textContent = 'Resume';
+    icon.innerHTML = '<path d="M4 2.5L13 8 4 13.5V2.5z"/>';
+  } else {
+    btn.classList.remove('active');
+    lbl.textContent = 'Pause';
+    icon.innerHTML = '<rect x="3" y="2" width="4" height="12" rx="1"/><rect x="9" y="2" width="4" height="12" rx="1"/>';
+  }
+}
+
+function updateStatusDot() {
+  var dot = document.getElementById('status-dot');
+  dot.className = 'tick-dot' + (paused ? ' paused' : '');
+}
+
+document.getElementById('btn-pause').addEventListener('click', function () {
+  paused = !paused;
+  updatePauseBtn();
+  updateStatusDot();
+});
+
+/* ═══════════════════════════════════
+   BUILD PRESET BUTTONS
+═══════════════════════════════════ */
+var grid = document.getElementById('presets-grid');
+PRESETS.forEach(function (p) {
+  var btn = document.createElement('button');
+  btn.className = 'p-btn';
+  btn.dataset.id = p.id;
+  btn.innerHTML =
+    '<div class="p-swatch" style="background:' + p.swatch + '"></div>' +
+    '<span class="p-name">' + p.name + '</span>' +
+    '<span class="p-desc">' + p.desc + '</span>';
+  btn.addEventListener('click', function () { loadPreset(p); });
+  grid.appendChild(btn);
+});
+
+/* ═══════════════════════════════════
+   PARTICLE COUNT SELECTOR
+═══════════════════════════════════ */
+document.getElementById('count-row').addEventListener('click', function (e) {
+  var opt = e.target.closest('.c-opt');
+  if (!opt) return;
+  var n = parseInt(opt.dataset.n, 10);
+  if (n === COUNT) return;
+  COUNT = n;
+  document.querySelectorAll('.c-opt').forEach(function (o) {
+    o.classList.toggle('on', parseInt(o.dataset.n, 10) === n);
+  });
+  rebuildParticles();
+});
+
+/* ═══════════════════════════════════
+   RENDER LOOP
+═══════════════════════════════════ */
+var lastTime = performance.now();
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  var dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  if (!paused) simTime += dt;
+
+  /* FPS */
+  frameCount++;
+  fpsTimer += dt;
+  if (fpsTimer >= 0.5) {
+    currentFPS = Math.round(frameCount / fpsTimer);
+    frameCount = 0; fpsTimer = 0;
+    document.getElementById('t-fps').textContent = currentFPS;
+    document.getElementById('m-fps').textContent = currentFPS;
+    var pct = Math.min(currentFPS / 60, 1);
+    document.getElementById('fps-bar').style.width = (pct * 100).toFixed(0) + '%';
+    document.getElementById('fps-bar').style.background =
+      currentFPS >= 50 ? 'var(--green)' : currentFPS >= 30 ? 'var(--amber)' : '#f87171';
+  }
+
+  /* time */
+  var ts = simTime.toFixed(1);
+  document.getElementById('t-time').textContent = ts;
+  document.getElementById('m-time').textContent = ts;
+
+  /* camera */
+  if (autoRotate && !paused) rotY += dt * 0.07;
+  zoom += (zoomTarget - zoom) * 0.1;
+  sph.set(zoom, Math.PI / 2 - rotX, rotY);
+  camera.position.setFromSpherical(sph);
+  camera.lookAt(0, 0, 0);
+
+  /* particles */
+  if (activeFn && !paused) {
+    var pa = geo.attributes.position.array;
+    var ca = geo.attributes.color.array;
+    var cv = ctrlVals;
+    for (var idx = 0; idx < COUNT; idx++) {
+      activeFn(idx, COUNT, tmpV, tmpC, simTime, cv);
+      if (isFinite(tmpV.x) && isFinite(tmpV.y) && isFinite(tmpV.z)) {
+        pa[idx * 3]     = tmpV.x;
+        pa[idx * 3 + 1] = tmpV.y;
+        pa[idx * 3 + 2] = tmpV.z;
+        ca[idx * 3]     = tmpC.r;
+        ca[idx * 3 + 1] = tmpC.g;
+        ca[idx * 3 + 2] = tmpC.b;
+      }
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate    = true;
+  }
+
+  renderer.render(scene, camera);
+}
+
+/* ═══════════════════════════════════
+   START
+═══════════════════════════════════ */
+setTimeout(function () {
+  clearInterval(ldInterval);
+  ldFill.style.width = '100%';
+  var loader = document.getElementById('loader');
+  setTimeout(function () {
+    loader.style.opacity = '0';
+    setTimeout(function () {
+      loader.style.display = 'none';
+      loop(performance.now());
+      loadPreset(PRESETS[0]);
+    }, 500);
+  }, 300);
+}, 1100);
+</script>
+</body>
+</html>
